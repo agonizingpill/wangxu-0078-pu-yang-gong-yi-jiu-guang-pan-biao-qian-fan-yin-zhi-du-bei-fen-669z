@@ -24,6 +24,13 @@ def get(conn,code):
 
 
 def release(conn,code,form,actor):
+    # Idempotent sign-off retry: the same manifest code with the same binding
+    # returns the already-signed list; retries never create a second manifest.
+    prior=conn.execute("SELECT * FROM archive_manifests WHERE code=%s",(form.code,)).fetchone()
+    if prior is not None:
+        if prior["accession_code"]!=code or prior["readback_code"]!=form.readback_code:
+            raise DomainError(409,"Manifest code reused with a different accession/read-back binding")
+        return prior
     physical=accession(conn,code,lock=True)
     eligible(physical)
     proof=readback(conn,form.readback_code)

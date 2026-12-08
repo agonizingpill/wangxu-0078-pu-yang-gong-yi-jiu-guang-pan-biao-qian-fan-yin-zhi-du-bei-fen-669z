@@ -21,6 +21,19 @@ def readback(conn,code):
 
 
 def record(conn,code,form,actor):
+    # Idempotent replay: a retried supplementary upload with the same receipt
+    # code and identical evidence returns the original read-only receipt and
+    # never inserts a second one.
+    prior=conn.execute("SELECT * FROM immutable_readbacks WHERE code=%s",(form.code,)).fetchone()
+    if prior is not None:
+        if (prior["inspection_code"]!=code or prior["observed_sha"]!=form.observed_sha
+                or prior["device_receipt"]!=form.device_receipt):
+            raise DomainError(409,"Receipt code reused with different read-back evidence")
+        return prior
+    reused=conn.execute("SELECT code FROM immutable_readbacks WHERE device_receipt=%s",
+                        (form.device_receipt,)).fetchone()
+    if reused is not None:
+        raise DomainError(409,"Device receipt already recorded under a different receipt code")
     scan=inspection(conn,code,lock=True)
     expected=accession(conn,scan["accession_code"])
     eligible(expected)
